@@ -3,7 +3,7 @@
 Plan orchestration meta-plugin for the [VibeControls](https://vibecontrols.com)
 agent. Owns the `PlanProvider` contract and the `/api/plan/*` REST surface;
 dispatches plan sessions to a registered provider (e.g.
-[`@vibecontrols/vibe-plugin-plan-plannotator`](https://github.com/algoshred/vibe-plugin-plan-plannotator)).
+[`@vibecontrols/vibe-plugin-plan-plannotator`](https://github.com/BurdenOff/vibe-plugin-plan-plannotator)).
 
 ## Install
 
@@ -83,8 +83,8 @@ bun run sanity   # lint, type:check, test, build
 
 - Website: <https://vibecontrols.com>
 - Documentation: <https://docs.vibecontrols.com>
-- Plugin SDK: <https://github.com/algoshred/vibecontrols-plugin-sdk>
-- All plugins: <https://github.com/algoshred?q=vibe-plugin-&type=all>
+- Plugin SDK: <https://github.com/BurdenOff/vibecontrols-plugin-sdk>
+- All plugins: <https://github.com/BurdenOff?q=vibe-plugin-&type=all>
 
 ## License
 
