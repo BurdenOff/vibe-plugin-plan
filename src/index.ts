@@ -25,6 +25,7 @@ import {
   provisionMetaProviders,
   TelemetryEmitter,
   type HostServices,
+  type PluginStopContext,
   type ProfileContext,
   type VibePlugin,
   type VibePluginFactory,
@@ -138,14 +139,14 @@ export const createPlugin: VibePluginFactory = (
       );
     },
 
-    async onServerStop(host: HostServices) {
+    async onServerStop(context?: PluginStopContext) {
       stopAbandonmentWatchdog();
-      await lifecycle.onServerStop(host);
+      await lifecycle.onServerStop(context);
       process.stdout.write("  Plugin 'plan' stopped\n");
     },
 
-    onCliSetup(programArg: unknown) {
-      registerPlanCommands(programArg as Command);
+    onCliSetup(programArg: unknown, cliHost?: HostServices) {
+      registerPlanCommands(programArg as Command, cliHost);
     },
   };
   return plugin;

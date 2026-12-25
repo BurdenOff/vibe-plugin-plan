@@ -36,7 +36,7 @@
   "license": "MIT",
   "description": "Plan orchestration meta-plugin for vibecontrols — owns the PlanProvider contract and dispatches to registered providers (plannotator etc.).",
   "dependencies": {
-    "@vibecontrols/plugin-sdk": "2026.601.1"
+    "@vibecontrols/plugin-sdk": "2026.1225.3"
   },
   "devDependencies": {
     "@burdenoff/toolchain": "2026.1224.6",

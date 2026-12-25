@@ -1,8 +1,14 @@
 /**
  * Plugin CLI — `vibe plan ...` verbs.
  *
- * Talks to the agent's REST API at `${VIBE_AGENT_URL}/api/plan/*`.
- * Uses the SDK's `runMultimode` helper for JSON/plain/interactive output.
+ * Talks to the agent's REST API (`/api/profiles/<profile>/plan/*`) through
+ * the plugin SDK's agent client (BOFF-33909). The commands used to call
+ * http://localhost:3005 with VIBE_AGENT_API_KEY, which the agent never sets,
+ * and read the answer without checking its status, so `vibe plan providers`
+ * crashed with "{} is not iterable" on the agent's 401. Now every command
+ * takes `--agent-url`, uses the key the agent CLI hands to plugin commands,
+ * and its errors say what to do next. Uses the SDK's `runMultimode` helper
+ * for JSON/plain/interactive output.
  */
 
 import type { Command } from "commander";
@@ -12,29 +18,65 @@ import {
   pickOutputMode,
   maybePrintJson,
   redact,
+  type HostServices,
   type OutputFlags,
 } from "@vibecontrols/plugin-sdk";
+import {
+  agentRequest,
+  agentRequestNoContent,
+  resolveAgentTarget,
+  type TargetFlags,
+} from "@vibecontrols/plugin-sdk/agent-client";
 
 import type { PlanSession } from "./types.js";
 
-const AGENT_BASE_URL = process.env.VIBE_AGENT_URL ?? "http://localhost:3005";
-const API_KEY = process.env.VIBE_AGENT_API_KEY ?? "";
+const PLUGIN_PACKAGE = "@vibecontrols/vibe-plugin-plan";
 
-async function apiFetch(
-  urlPath: string,
-  init?: RequestInit,
-): Promise<Response> {
-  return fetch(`${AGENT_BASE_URL}${urlPath}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "x-agent-api-key": API_KEY,
-      ...init?.headers,
-    },
+const AGENT_URL_FLAG = "--agent-url <url>";
+const AGENT_URL_HELP =
+  "Agent to talk to (default: the agent this CLI targets, else http://localhost:3005)";
+
+interface ProviderEntry {
+  name: string;
+  isDefault: boolean;
+  capabilities: unknown;
+}
+
+/** One GET to the agent's plan API for a CLI command. */
+export async function planGet<T>(
+  host: HostServices | undefined,
+  flags: TargetFlags,
+  path: string,
+  fetchImpl?: typeof fetch,
+): Promise<T> {
+  const target = await resolveAgentTarget(flags, host);
+  return agentRequest<T>(target, "GET", `/plan${path}`, undefined, {
+    pluginPackage: PLUGIN_PACKAGE,
+    fetchImpl,
   });
 }
 
-export function registerPlanCommands(program: Command): void {
+/** End a plan session; the agent answers 204 No Content. */
+export async function planEnd(
+  host: HostServices | undefined,
+  flags: TargetFlags,
+  sessionId: string,
+  fetchImpl?: typeof fetch,
+): Promise<void> {
+  const target = await resolveAgentTarget(flags, host);
+  await agentRequestNoContent(
+    target,
+    "DELETE",
+    `/plan/sessions/${encodeURIComponent(sessionId)}`,
+    undefined,
+    { pluginPackage: PLUGIN_PACKAGE, fetchImpl },
+  );
+}
+
+export function registerPlanCommands(
+  program: Command,
+  host?: HostServices,
+): void {
   const cmd = program.command("plan").description("Plan orchestration");
 
   cmd
@@ -42,20 +84,18 @@ export function registerPlanCommands(program: Command): void {
     .description("List registered plan providers")
     .option("--json", "Emit JSON")
     .option("--plain", "Force plain text output")
-    .action(async (opts: OutputFlags) => {
-      await runMultimode<
-        Array<{ name: string; isDefault: boolean; capabilities: unknown }>
-      >({
+    .option(AGENT_URL_FLAG, AGENT_URL_HELP)
+    .action(async (opts: OutputFlags & TargetFlags) => {
+      await runMultimode<ProviderEntry[]>({
         mode: pickOutputMode(opts),
-        fetchData: async () => {
-          const res = await apiFetch("/api/plan/providers");
-          return (await res.json()) as Array<{
-            name: string;
-            isDefault: boolean;
-            capabilities: unknown;
-          }>;
-        },
+        fetchData: () => planGet<ProviderEntry[]>(host, opts, "/providers"),
         plain: (data) => {
+          if (data.length === 0) {
+            process.stdout.write(
+              "No plan provider is registered. Install one with `vibe plugin install @vibecontrols/vibe-plugin-plan-plannotator`.\n",
+            );
+            return;
+          }
           for (const entry of data) {
             const marker = entry.isDefault ? "*" : " ";
             process.stdout.write(`${marker} ${entry.name}\n`);
@@ -77,6 +117,7 @@ export function registerPlanCommands(program: Command): void {
     .option("--limit <n>", "Limit results")
     .option("--json", "Emit JSON")
     .option("--plain", "Force plain text output")
+    .option(AGENT_URL_FLAG, AGENT_URL_HELP)
     .action(
       async (
         opts: {
@@ -84,7 +125,8 @@ export function registerPlanCommands(program: Command): void {
           status?: string;
           project?: string;
           limit?: string;
-        } & OutputFlags,
+        } & OutputFlags &
+          TargetFlags,
       ) => {
         const params = new URLSearchParams();
         if (opts.provider) params.set("provider", opts.provider);
@@ -95,11 +137,13 @@ export function registerPlanCommands(program: Command): void {
 
         await runMultimode<PlanSession[]>({
           mode: pickOutputMode(opts),
-          fetchData: async () => {
-            const res = await apiFetch(`/api/plan/sessions${suffix}`);
-            return (await res.json()) as PlanSession[];
-          },
+          fetchData: () =>
+            planGet<PlanSession[]>(host, opts, `/sessions${suffix}`),
           plain: (data) => {
+            if (data.length === 0) {
+              process.stdout.write("No plan sessions.\n");
+              return;
+            }
             for (const session of data) {
               process.stdout.write(
                 `${session.id}\t${session.status}\t${session.providerName}\t${session.mode}\t${session.projectId}\n`,
@@ -118,28 +162,25 @@ export function registerPlanCommands(program: Command): void {
     .command("status <session-id>")
     .description("Show status for a plan session")
     .option("--json", "Emit JSON")
-    .action(async (sessionId: string, opts: OutputFlags) => {
-      const res = await apiFetch(`/api/plan/sessions/${sessionId}`);
-      const data = await res.json();
-      if (maybePrintJson(opts, data)) return;
-      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    .option(AGENT_URL_FLAG, AGENT_URL_HELP)
+    .action(async (sessionId: string, opts: OutputFlags & TargetFlags) => {
+      const data = await planGet<PlanSession>(
+        host,
+        opts,
+        `/sessions/${encodeURIComponent(sessionId)}`,
+      );
+      if (maybePrintJson(opts, redact(data))) return;
+      process.stdout.write(`${JSON.stringify(redact(data), null, 2)}\n`);
     });
 
   cmd
     .command("end <session-id>")
     .description("End a plan session")
     .option("--json", "Emit JSON")
-    .action(async (sessionId: string, opts: OutputFlags) => {
-      const res = await apiFetch(`/api/plan/sessions/${sessionId}`, {
-        method: "DELETE",
-      });
-      if (res.status === 204) {
-        if (maybePrintJson(opts, { ok: true })) return;
-        process.stdout.write("ended\n");
-        return;
-      }
-      const data = await res.json();
-      if (maybePrintJson(opts, data)) return;
-      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    .option(AGENT_URL_FLAG, AGENT_URL_HELP)
+    .action(async (sessionId: string, opts: OutputFlags & TargetFlags) => {
+      await planEnd(host, opts, sessionId);
+      if (maybePrintJson(opts, { ok: true, id: sessionId })) return;
+      process.stdout.write(`Ended plan session ${sessionId}.\n`);
     });
 }
