@@ -1,6 +1,10 @@
 pre-commit:
   parallel: true
   commands:
+    # >>> boff managed (do not edit)
+    boff-staged:
+      run: ./node_modules/.bin/boff staged
+    # <<< boff managed
     format:
       glob: "*.{ts,js,json,md}"
       run: bun fmt --check {staged_files}
