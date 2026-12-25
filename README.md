@@ -48,6 +48,8 @@ vibe plan status <id>         # show one session
 vibe plan end <id>            # end a session
 ```
 
+Every command talks to the agent this CLI targets (the default profile's agent, else `http://localhost:3005`) with the key the agent CLI hands to plugin commands. To reach another local agent, pass `--agent-url http://localhost:<port>` (`vibe list` shows the ports) or set `AGENT_BASE_URL`. `AGENT_API_KEY` (or the older `VIBE_AGENT_API_KEY`) overrides the key and is never sent to an agent on another machine unless `VIBECONTROLS_SEND_API_KEY_TO_REMOTE=1` is set. `--json` prints machine-readable output. When the agent refuses the key, has not loaded this plugin or does not answer, the error says what to do next.
+
 ## Writing a provider
 
 Implement the `PlanProvider` interface from this package and register it
