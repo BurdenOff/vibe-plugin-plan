@@ -144,8 +144,8 @@ export const createPlugin: VibePluginFactory = (
       process.stdout.write("  Plugin 'plan' stopped\n");
     },
 
-    onCliSetup(programArg: unknown) {
-      registerPlanCommands(programArg as Command);
+    onCliSetup(programArg: unknown, cliHost?: HostServices) {
+      registerPlanCommands(programArg as Command, cliHost);
     },
   };
   return plugin;
