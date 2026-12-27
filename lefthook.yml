@@ -10,7 +10,7 @@ pre-commit:
       run: bun fmt --check {staged_files}
     lint:
       glob: "src/**/*.ts"
-      run: bunx eslint {staged_files}
+      run: bun lint --no-script {staged_files}
     typecheck:
       glob: "src/**/*.ts"
       run: bun run type:check
